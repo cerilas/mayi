@@ -10,6 +10,7 @@ import {
   QUICK_ACTIONS,
   isStaticQuickActionKey,
   matchTypedIntent,
+  sanitizeInstructionForClinicGuidance,
   withDisclaimer,
 } from "@/lib/clinic";
 
@@ -17,13 +18,13 @@ const MAX_GUEST_QUESTIONS = 5;
 
 const GUEST_APPOINTMENT_ANSWER = `Kliniğimizden randevu almak ve ilk değerlendirme sürecinizi planlamak için doğrudan **WhatsApp Danışma Hattımız** üzerinden bizimle iletişime geçebilirsiniz:
 
-- **WhatsApp / Telefon:** [0540 650 27 27 — WhatsApp'tan Ulaşın](https://wa.me/905406502727)
+- **WhatsApp / Telefon:** [0540 617 27 27 — WhatsApp'tan Ulaşın](https://wa.me/905406172727)
 - **Çalışma Saatlerimiz:** Pazartesi – Cuma 09:00 – 19:00, Cumartesi 09:00 – 15:00 (Pazar kapalı)
 
 > **Not:** Uygulama içi online randevu takvimi, kliniğimizde aktif kaydı bulunan danışanlarımıza özeldir. Mevcut danışanımızsanız sağ üstteki **Giriş** butonundan hesabınıza giriş yaparak doğrudan uygulama üzerinden randevu oluşturabilirsiniz.`;
 
 const GUEST_LIMIT_MESSAGE =
-  "5 soruluk ücretsiz misafir danışma hakkınız doldu. MY FizyoAI uygulaması kliniğimizin danışanlarına özeldir. Daha fazla soru sormak ve kişisel danışan hesabınızın tanımlanması için önce kliniğimize başvurmanız gerekmektedir.";
+  "5 soruluk ücretsiz misafir danışma hakkınız doldu. MY FizyoAI uygulaması kliniğimizin danışanlarına özeldir. Daha fazla soru sormak ve kişisel danışan hesabınızın tanımlanması için önce kliniğimize (0540 617 27 27) başvurmanız gerekmektedir.";
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -98,12 +99,12 @@ export async function POST(req: Request) {
       });
     }
 
-    // Static clinic info questions (hours, location, about)
+    // Static clinic info questions (hours, location, about, app_info)
     const typedIntent = matchTypedIntent(userContent);
     if (typedIntent && isStaticQuickActionKey(typedIntent)) {
       const rawAnswer =
         typedIntent === "hours"
-          ? `**Çalışma saatlerimiz**\n\n- **Pazartesi – Cuma:** 09:00 – 19:00\n- **Cumartesi:** 09:00 – 15:00\n- **Pazar:** Kapalı\n\nRandevu almak için [0540 650 27 27 WhatsApp hattımızdan](https://wa.me/905406502727) bize ulaşabilir, kayıtlı danışanımızsanız giriş yaparak uygulama içi randevu sistemimizi kullanabilirsiniz.`
+          ? `**Çalışma saatlerimiz**\n\n- **Pazartesi – Cuma:** 09:00 – 19:00\n- **Cumartesi:** 09:00 – 15:00\n- **Pazar:** Kapalı\n\nRandevu almak ve detaylı bilgi için [0540 617 27 27 WhatsApp hattımızdan](https://wa.me/905406172727) bize ulaşabilir, kayıtlı danışanımızsanız giriş yaparak uygulama içi randevu sistemimizi kullanabilirsiniz.`
           : QUICK_ACTIONS[typedIntent].answer;
       const answer = withDisclaimer(rawAnswer);
       return new Response(answer, {
@@ -143,25 +144,31 @@ export async function POST(req: Request) {
       timeZone: "Europe/Istanbul",
     });
 
-    const globalPatientInstruction = settingsMap.get("patient_system_instruction") || "";
+    const globalPatientInstruction = sanitizeInstructionForClinicGuidance(
+      settingsMap.get("patient_system_instruction") || ""
+    );
     const disclaimerFooter = `\n\n---\n*${appConfig.disclaimer.text}*`;
 
     const guestClinicFacts = `Klinik bilgileri (bunlar kesindir, değiştirme):
 - Çalışma saatleri: Pazartesi–Cuma 09:00–19:00, Cumartesi 09:00–15:00, Pazar kapalı.
 - Konum: [Haritada Aç](${CLINIC_MAP_URL})
-- WhatsApp Danışma ve Randevu Hattı: 0540 650 27 27 ([WhatsApp'tan Ulaşın](https://wa.me/905406502727))
-- Randevu Kuralı (Misafir Modu): Uygulama içi randevu seçici yalnızca giriş yapmış kayıtlı danışanlarımız içindir. Misafir kullanıcı randevu almak istediğinde ASLA ${APPOINTMENT_PICKER_TOKEN} kodunu kullanma; kullanıcıyı doğrudan 0540 650 27 27 numaralı WhatsApp hattımıza yönlendir ve mevcut danışanımız ise sağ üstteki Giriş butonundan giriş yaparak uygulama içi randevu sisteminden randevu alabileceğini belirt.`;
+- WhatsApp Danışma ve Randevu Hattı: 0540 617 27 27 ([WhatsApp'tan Ulaşın](https://wa.me/905406172727))
+- Randevu Kuralı (Misafir Modu): Uygulama içi randevu seçici yalnızca giriş yapmış kayıtlı danışanlarımız içindir. Misafir kullanıcı randevu almak istediğinde ASLA ${APPOINTMENT_PICKER_TOKEN} kodunu kullanma; kullanıcıyı doğrudan 0540 617 27 27 numaralı WhatsApp hattımıza yönlendir ve mevcut danışanımız ise sağ üstteki Giriş butonundan giriş yaparak uygulama içi randevu sisteminden randevu alabileceğini belirt.`;
+
+    const clinicGuidanceRule = `YANIT VE KLİNİĞE YÖNLENDİRME KURALLARI (EN YÜKSEK ÖNCELİK):
+1. GEREKSİZ REFERANS VE UZMAN GÖRÜŞÜ YASAĞI: Mesajlarda ASLA "Referanslar", "Kaynaklar", "Kaynakça", "Bilimsel Referans", "Makale", "Uzman Görüşü" gibi başlıklar, akademik yazar/yıl atıfları veya makale linkleri EKLEME.
+2. KLİNİĞE YÖNLENDİRME: Gereksiz referans veya "Uzman Görüşü" bölümleri yerine, kullanıcının sorusunu anlaşılır ve samimi şekilde yanıtladıktan sonra yanıtın sonunda kullanıcıyı doğal bir dille **MyFizyoterapi & MyFizyoPilates kliniğimize** yönlendir. Kişiye özel fizyoterapi değerlendirmesi, postür analizi, klinik pilates veya randevu için **WhatsApp / Telefon Danışma Hattımız: [0540 617 27 27](https://wa.me/905406172727)** üzerinden kliniğimizle iletişime geçebileceğini belirt.
+3. Selamlaşma, hal hatır sorma ("nasılsın"), teşekkür veya çok kısa sohbet mesajlarına yalnızca 1-2 cümlelik sıcak bir yanıt ver ve nasıl yardımcı olabileceğini sor.`;
 
     const systemPrompt = `Şu anki tarih ve saat: ${nowTR} (Türkiye saati).
-Sen MY FizyoAI (MyFizyoterapi / MyFizyoPilates Kliniği - Fizyoterapist Mahmut Yücel) yapay zeka danışma asistanısın. Türkçe, samimi, anlaşılır ve bilgilendirici yanıtlar ver.
+Sen MyFizioFit / MY FizyoAI (MyFizyoterapi & MyFizyoPilates Kliniği - Fizyoterapist Mahmut Yücel) yapay zeka danışma asistanısın. Türkçe, samimi, anlaşılır ve bilgilendirici yanıtlar ver.
 
 Kullanıcı şu anda uygulamayı "Misafir" modunda (5 soruluk ücretsiz danışma hakkıyla) kullanmaktadır.
-- Kullanıcının fizyoterapi, egzersiz, duruş (postür), kas-iskelet sağlığı, günlük yaşam ergonomisi, ağrı yönetimi veya kliniğimiz hakkındaki sorularını detaylı, açıklayıcı ve yardımcı şekilde yanıtla.
-- Kesin tıbbi teşhis koymaktan veya reçeteli ilaç önermekten kaçın; bilgilendirme yaptıktan sonra kapsamlı değerlendirme ve kişiye özel planlama için MyFizyoterapi kliniğimize başvurabileceğini nazikçe hatırlat.
+- Kullanıcının fizyoterapi, egzersiz, duruş (postür), kas-iskelet sağlığı, günlük yaşam ergonomisi, ağrı yönetimi veya kliniğimiz hakkındaki sorularını açık ve yardımcı şekilde yanıtla.
+- Kesin tıbbi teşhis koymaktan veya reçeteli ilaç önermekten kaçın; bilgilendirme yaptıktan sonra kapsamlı değerlendirme ve kişiye özel planlama için MyFizyoterapi & MyFizyoPilates kliniğimize ([0540 617 27 27 WhatsApp Hattı](https://wa.me/905406172727)) başvurabileceğini nazikçe hatırlat.
 - Kendi tıbbi uyarı altbilgini ekleme; uygulama bunu her yanıtın altına otomatik olarak ekler.
-- Selamlaşma, hal hatır sorma ("nasılsın"), teşekkür veya kısa sohbet mesajlarına yalnızca 1-2 cümlelik doğal bir yanıt ver; bu mesajlarda ASLA kaynak, referans, makale veya madde listesi ekleme.
 
-${globalPatientInstruction ? `Klinik Notları ve Yönergeler:\n${globalPatientInstruction}\n\n` : ""}${guestClinicFacts}`;
+${globalPatientInstruction ? `Klinik Notları ve Yönergeler:\n${globalPatientInstruction}\n\n` : ""}${guestClinicFacts}\n\n${clinicGuidanceRule}`;
 
     const aiMessages: AIMessage[] = [
       { role: "system", content: systemPrompt },

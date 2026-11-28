@@ -190,9 +190,10 @@ function isSmallTalk(messages: AIMessage[]): boolean {
   return text.split(/\s+/).length <= 6 && SMALL_TALK_REGEX.test(text);
 }
 
-// Extract grounding chunks and return a formatted citations footnote
+// Extract grounding chunks and return a formatted citations footnote only when web search is explicitly requested
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
-function extractCitations(candidate: any, messages?: AIMessage[]): string {
+function extractCitations(candidate: any, messages?: AIMessage[], allowCitations = false): string {
+  if (!allowCitations) return "";
   if (messages && isSmallTalk(messages)) return "";
   const chunks: Array<{ web?: { uri?: string; title?: string } }> =
     candidate?.groundingMetadata?.groundingChunks ?? [];

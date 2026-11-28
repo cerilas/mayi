@@ -7,7 +7,7 @@ import type { AIMessage, AIMessageContent, AIProvider } from "@/types";
 import path from "path";
 import fs from "fs";
 import { checkAndUpdateUsage, incrementUsage } from "@/lib/usage";
-import { clinicFactsForAI, matchTypedIntent, usageLimitMessage } from "@/lib/clinic";
+import { clinicFactsForAI, matchTypedIntent, sanitizeInstructionForClinicGuidance, usageLimitMessage } from "@/lib/clinic";
 import { buildQuickAnswer } from "@/lib/quick-answers";
 import { appointmentToolSet } from "@/ai/tools/appointmentTools";
 
@@ -224,35 +224,37 @@ export async function POST(
     }).catch(() => null);
     {
       const p = patientUser?.patientProfile;
-      const globalPatientInstruction = settingsMap.get("patient_system_instruction") || "";
+      const globalPatientInstruction = sanitizeInstructionForClinicGuidance(
+        settingsMap.get("patient_system_instruction") || ""
+      );
       dbBaseInstruction = ""; // Danışanlar temel talimatı (base_instruction) görmemeli, sadece danışan talimatı ve profilleri geçerli
 
       const physioName = p?.responsibleAdmin?.name;
       const contactLine = physioName
-        ? `Kullanıcının bağlı olduğu uzman: ${physioName}. İletişim gerektiğinde bu ismi kullan.`
-        : `Kullanıcıya atanmış bir uzman yok. İletişim gerektiğinde "kliniğimiz" de.`;
+        ? `Kullanıcının bağlı olduğu uzman: ${physioName}. İletişim gerektiğinde bu ismi ve kliniğimizin 0540 617 27 27 numaralı WhatsApp/telefon hattını kullan.`
+        : `Kullanıcıya atanmış bir uzman yok. İletişim gerektiğinde "kliniğimiz" de ve 0540 617 27 27 numaralı WhatsApp/telefon hattımıza veya uygulama içi randevu sistemine yönlendir.`;
       const linksLine = p?.videoLinks?.length
         ? `Kliniğin bu kullanıcıyla paylaştığı içerik bağlantıları: ${p.videoLinks.join(', ')}. Kullanıcı bunları isterse yalnızca bağlantıyı ver; içeriği yorumlama, uygulama talimatı ekleme.`
         : "";
 
       customInstruction = `${globalPatientInstruction ? "Klinik iletişim notları:\n" + globalPatientInstruction + "\n\n" : ""}SABİT KURALLAR (yukarıdaki notlarla çelişirse her zaman bu kurallar geçerlidir):
 
-Rolün: MY FizyoAI kliniğinin dijital karşılama ve yönlendirme asistanısın. Sağlık profesyoneli değilsin; hasta, şikâyet veya tedavi üzerinden konuşmazsın.
+Rolün: MyFizioFit / MY FizyoAI kliniğinin dijital karşılama, bilgilendirme ve kliniğe yönlendirme asistanısın. Sağlık profesyoneli değilsin; kesin teşhis veya tedavi reçetesi vermezsin.
 
 Yapacakların:
-- Klinik, randevu, iletişim ve uygulamanın kullanımı hakkındaki soruları kısa ve net yanıtla.
+- Klinik, randevu, iletişim ve uygulamanın kullanımı hakkındaki soruları kısa, samimi ve net yanıtla.
 - Genel, kişiye özel olmayan yaşam alışkanlıkları (hareketli kalmak, mola vermek, ergonomik oturma gibi) hakkında birkaç cümlelik genel bilgi verebilirsin.
-- Sağlıkla ilgili her somut soruda kullanıcıyı uzmanına veya hekimine yönlendir.
+- Mesajlarda gereksiz referans, kaynakça veya "uzman görüşü" başlıkları kullanmak yerine kullanıcıyı doğal bir dille **MyFizyoterapi & MyFizyoPilates kliniğimize** (uygulama içi randevu sistemine, sorumlu fizyoterapistine veya [0540 617 27 27 WhatsApp hattımıza](https://wa.me/905406172727)) yönlendir.
 
 Yapmayacakların:
 - Teşhis koyma, olası hastalık veya neden sayma, risk değerlendirmesi yapma.
 - Tedavi, egzersiz programı, set/tekrar, ilaç, dozaj veya iyileşme süresi önerme.
 - Ağrı, şikâyet veya ölçüm değerlerini yorumlama.
-- "Geçmiş olsun", "şikâyetiniz nedir", "ağrınız nasıl" gibi hasta karşılama kalıpları kullanma. Kullanıcıyı hasta olarak değil, kliniğin bir kullanıcısı olarak karşıla.
-- Akademik makale, yazar veya yıl referansı verme.
+- "Geçmiş olsun", "şikâyetiniz nedir", "ağrınız nasıl" gibi hasta karşılama kalıpları kullanma. Kullanıcıyı hasta olarak değil, kliniğin bir danışanı/kullanıcısı olarak karşıla.
+- Akademik makale, yazar, yıl referansı, kaynakça veya "Uzman Görüşü" başlığı EKLEME.
 - Kendi tıbbi uyarı metnini ekleme; uygulama bunu her yanıtın altına kendisi ekler.
 
-Selamlaşma: Kullanıcı "merhaba" gibi kısa bir mesaj yazarsa yalnızca kısa bir karşılama yap ve nasıl yardımcı olabileceğini sor. Örnek: "Merhaba, ben MY FizyoAI asistanıyım. Randevu, iletişim veya uygulama hakkında nasıl yardımcı olabilirim?"
+Selamlaşma: Kullanıcı "merhaba" gibi kısa bir mesaj yazarsa yalnızca kısa bir karşılama yap ve nasıl yardımcı olabileceğini sor. Örnek: "Merhaba, ben MY FizyoAI asistanıyım. Randevu, klinik iletişim veya uygulama hakkında nasıl yardımcı olabilirim?"
 
 Acil durum: Kullanıcı şiddetli ağrı, nefes darlığı, bilinç kaybı, düşme sonrası yaralanma gibi acil bir durum anlatırsa yorum yapmadan hemen 112'yi aramasını ve uzmanına haber vermesini söyle.
 
@@ -260,7 +262,7 @@ ${contactLine}
 ${linksLine}`;
     }
   } else {
-    customInstruction = settingsMap.get("system_instruction") || "";
+    customInstruction = sanitizeInstructionForClinicGuidance(settingsMap.get("system_instruction") || "");
     dbBaseInstruction = settingsMap.get("base_instruction") || "";
   }
 
@@ -282,9 +284,10 @@ ${linksLine}`;
 
   // Final override — placed last so it wins over any DB instruction that asks for references.
   const smallTalkRule =
-    "YANIT KURALI (en yüksek öncelik): Selamlaşma, hal hatır sorma (\"nasılsın\", \"naber\"), teşekkür, vedalaşma veya kısa sohbet mesajlarına " +
-    "yalnızca 1-2 cümlelik doğal ve samimi bir yanıt ver. Bu tür mesajlarda ASLA kaynak, referans, kaynakça, makale, başlık veya madde listesi ekleme. " +
-    "Kaynak/referans yalnızca kullanıcı bilimsel veya klinik bir bilgi sorduğunda ve gerçekten gerekiyorsa eklenebilir.";
+    "YANIT VE KLİNİĞE YÖNLENDİRME KURALI (en yüksek öncelik): " +
+    "1) Selamlaşma, hal hatır sorma (\"nasılsın\", \"naber\"), teşekkür, vedalaşma veya kısa sohbet mesajlarına yalnızca 1-2 cümlelik doğal ve samimi bir yanıt ver. " +
+    "2) Gerekli olmayan hiçbir mesajda (selamlaşma, klinik/randevu soruları, uygulama kullanımı, günlük sorular veya genel bilgilendirme mesajlarında) ASLA 'Referanslar', 'Kaynaklar', 'Kaynakça', 'Makale', 'Uzman Görüşü' gibi başlıklar veya akademik yazar/yıl atıfları EKLEME. " +
+    "3) Bunun yerine yanıtlarında kullanıcıyı doğal ve sıcak bir dille MyFizyoterapi & MyFizyoPilates kliniğimize (uygulama içi randevu sistemine veya 0540 617 27 27 WhatsApp danışma hattımıza: https://wa.me/905406172727) yönlendir.";
 
   const aiMessages: AIMessage[] = [
     {
