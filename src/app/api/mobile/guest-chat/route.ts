@@ -11,7 +11,6 @@ import {
   isStaticQuickActionKey,
   matchTypedIntent,
   sanitizeInstructionForClinicGuidance,
-  withDisclaimer,
 } from "@/lib/clinic";
 
 const MAX_GUEST_QUESTIONS = 5;
@@ -24,7 +23,7 @@ const GUEST_APPOINTMENT_ANSWER = `Kliniğimizden randevu almak ve ilk değerlend
 > **Not:** Uygulama içi online randevu takvimi, kliniğimizde aktif kaydı bulunan danışanlarımıza özeldir. Mevcut danışanımızsanız sağ üstteki **Giriş** butonundan hesabınıza giriş yaparak doğrudan uygulama üzerinden randevu oluşturabilirsiniz.`;
 
 const GUEST_LIMIT_MESSAGE =
-  "5 soruluk ücretsiz misafir danışma hakkınız doldu. MY FizyoAI uygulaması kliniğimizin danışanlarına özeldir. Daha fazla soru sormak ve kişisel danışan hesabınızın tanımlanması için önce kliniğimize (0540 617 27 27) başvurmanız gerekmektedir.";
+  "Ön danışma oturumunuz tamamlandı. Kişiye özel değerlendirme, randevu planlaması ve devamı için doğrudan MyFizyoterapi & MyFizyoPilates kliniğimize (0540 617 27 27 WhatsApp) ulaşabilir ya da kayıtlı danışan girişi yapabilirsiniz.";
 
 function withTimeout<T>(promise: Promise<T>, timeoutMs: number, label: string): Promise<T> {
   return new Promise((resolve, reject) => {
@@ -91,7 +90,7 @@ export async function POST(req: Request) {
 
     // Direct appointment intent for guests -> guide to WhatsApp + Login for existing patients
     if (/(randevu|seans\s*al|muayene\s*ol|de[ğg]erlendirme\s*randevu)/i.test(userContent) && userContent.length <= 160) {
-      return new Response(withDisclaimer(GUEST_APPOINTMENT_ANSWER), {
+      return new Response(GUEST_APPOINTMENT_ANSWER, {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
           "Cache-Control": "no-cache",
@@ -102,11 +101,10 @@ export async function POST(req: Request) {
     // Static clinic info questions (hours, location, about, app_info)
     const typedIntent = matchTypedIntent(userContent);
     if (typedIntent && isStaticQuickActionKey(typedIntent)) {
-      const rawAnswer =
+      const answer =
         typedIntent === "hours"
           ? `**Çalışma saatlerimiz**\n\n- **Pazartesi – Cuma:** 09:00 – 19:00\n- **Cumartesi:** 09:00 – 15:00\n- **Pazar:** Kapalı\n\nRandevu almak ve detaylı bilgi için [0540 617 27 27 WhatsApp hattımızdan](https://wa.me/905406172727) bize ulaşabilir, kayıtlı danışanımızsanız giriş yaparak uygulama içi randevu sistemimizi kullanabilirsiniz.`
           : QUICK_ACTIONS[typedIntent].answer;
-      const answer = withDisclaimer(rawAnswer);
       return new Response(answer, {
         headers: {
           "Content-Type": "text/plain; charset=utf-8",
@@ -147,7 +145,8 @@ export async function POST(req: Request) {
     const globalPatientInstruction = sanitizeInstructionForClinicGuidance(
       settingsMap.get("patient_system_instruction") || ""
     );
-    const disclaimerFooter = `\n\n---\n*${appConfig.disclaimer.text}*`;
+    const disclaimerFooter =
+      "\n\n---\n*Ön bilgilendirme amaçlıdır; kişiye özel değerlendirme için [0540 617 27 27 WhatsApp hattımızdan](https://wa.me/905406172727) kliniğimize ulaşabilirsiniz.*";
 
     const guestClinicFacts = `Klinik bilgileri (bunlar kesindir, değiştirme):
 - Çalışma saatleri: Pazartesi–Cuma 09:00–19:00, Cumartesi 09:00–15:00, Pazar kapalı.
@@ -163,19 +162,22 @@ export async function POST(req: Request) {
     const systemPrompt = `Şu anki tarih ve saat: ${nowTR} (Türkiye saati).
 Sen MyFizioFit / MY FizyoAI (MyFizyoterapi & MyFizyoPilates Kliniği - Fizyoterapist Mahmut Yücel) yapay zeka danışma asistanısın. Türkçe, samimi, anlaşılır ve bilgilendirici yanıtlar ver.
 
-Kullanıcı şu anda uygulamayı "Misafir" modunda (5 soruluk ücretsiz danışma hakkıyla) kullanmaktadır.
+Kullanıcı şu anda uygulamayı üye girişi olmadan misafir ön danışma modunda kullanmaktadır.
 - Kullanıcının fizyoterapi, egzersiz, duruş (postür), kas-iskelet sağlığı, günlük yaşam ergonomisi, ağrı yönetimi veya kliniğimiz hakkındaki sorularını açık ve yardımcı şekilde yanıtla.
-- Kesin tıbbi teşhis koymaktan veya reçeteli ilaç önermekten kaçın; bilgilendirme yaptıktan sonra kapsamlı değerlendirme ve kişiye özel planlama için MyFizyoterapi & MyFizyoPilates kliniğimize ([0540 617 27 27 WhatsApp Hattı](https://wa.me/905406172727)) başvurabileceğini nazikçe hatırlat.
-- Kendi tıbbi uyarı altbilgini ekleme; uygulama bunu her yanıtın altına otomatik olarak ekler.
+- Yanıtında kesin teşhis koyma; bilgilendirme yaptıktan sonra kapsamlı değerlendirme ve randevu için MyFizyoterapi & MyFizyoPilates kliniğimize ([0540 617 27 27 WhatsApp Hattı](https://wa.me/905406172727)) yönlendir.
+- Mesajlarda "ücretsiz hak", "kalan hak" gibi kota ifadeleri kullanma ve kendi uzun tıbbi sorumluluk reddi altbilgini ekleme.
 
 ${globalPatientInstruction ? `Klinik Notları ve Yönergeler:\n${globalPatientInstruction}\n\n` : ""}${guestClinicFacts}\n\n${clinicGuidanceRule}`;
 
+    const legacyDisclaimerFooter = `\n\n---\n*${appConfig.disclaimer.text}*`;
     const aiMessages: AIMessage[] = [
       { role: "system", content: systemPrompt },
       ...sanitizedMessages.slice(-10).map((msg) => ({
         role: msg.role,
         content:
-          msg.role === "assistant" ? msg.content.replace(disclaimerFooter, "") : msg.content,
+          msg.role === "assistant"
+            ? msg.content.replace(disclaimerFooter, "").replace(legacyDisclaimerFooter, "")
+            : msg.content,
       })),
     ];
 
